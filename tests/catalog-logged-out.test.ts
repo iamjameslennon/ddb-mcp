@@ -103,6 +103,23 @@ describe("logged out, the catalog tools' Open5e fallbacks say to log in (F13)", 
     expect(text).not.toContain("D&D Beyond unavailable");
   });
 
+  it.each(["no-session", "after-logout"] as const)("%s: when Open5e fails too, the reply says not logged in, not that D&D Beyond failed", async mode => {
+    await setUp(mode);
+    const fetchOk = globalThis.fetch as (url: string) => Promise<Response>;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (String(url).includes("open5e")) throw new Error("open5e down");
+      return fetchOk(url);
+    }));
+    for (const [run, plural] of [
+      [() => reference.searchClasses({ name: "wizard" }), "Classes"],
+      [() => reference.searchRaces({ name: "elf" }), "Races"],
+      [() => reference.searchBackgrounds({ name: "sage" }), "Backgrounds"],
+      [() => reference.searchFeats({ name: "alert" }), "Feats"],
+    ] as const) {
+      expect(await run()).toBe(`${plural} unavailable — not logged in, and the Open5e fallback failed. Try again later, or run ddb_login to search D&D Beyond.`);
+    }
+  });
+
   it("a no-match search names the login, not an outage", async () => {
     const text = await reference.searchSpells({ name: "zzzxqv" });
     expect(text).toContain(`No spells found matching the criteria${NOT_LOGGED_IN_SUFFIX}.`);

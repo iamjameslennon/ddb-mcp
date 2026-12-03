@@ -832,8 +832,12 @@ async function searchCatalogListCore<T>(
     render: (hits: CatalogHit<T>[]) => string;
     notFound: string;
     fallback: (kind: Open5eFallbackOrigin) => Promise<SearchSection>;
-    /** The reply when the load and Open5e both fail; omitted, the load error is rethrown. */
-    unavailable?: string;
+    /**
+     * The reply when the load and Open5e both fail, by why the load failed
+     * (`fallbackOrigin`: logged out, or D&D Beyond itself); omitted, the load
+     * error is rethrown.
+     */
+    unavailable?: (origin: "unavailable" | "logged-out") => string;
     /** Whether `source: "br-2024"` redirects to phb-2024 (R4). False for items, which carry source 148. */
     basicRulesRedirect: boolean;
   },
@@ -853,11 +857,12 @@ async function searchCatalogListCore<T>(
     rethrowSessionChange(err);
     if (source === "homebrew") return plainSection(homebrewUnreachable(spec.homebrew.plural));
     let fallback: SearchSection;
+    const origin = fallbackOrigin(err);
     try {
-      fallback = await spec.fallback(fallbackOrigin(err));
+      fallback = await spec.fallback(origin);
     } catch {
       if (spec.unavailable === undefined) throw err;
-      fallback = plainSection(spec.unavailable);
+      fallback = plainSection(spec.unavailable(origin));
     }
     return withSourceCaveatSection(fallback, params.source);
   }
@@ -927,7 +932,10 @@ async function searchOptionList<T>(
     },
     notFound: spec.notFound,
     fallback: spec.fallback,
-    unavailable: `${spec.plural[0].toUpperCase()}${spec.plural.slice(1)} unavailable — D&D Beyond and Open5e both failed.`,
+    // Logged out, D&D Beyond was never asked, so the reply says so instead of "both failed".
+    unavailable: origin => `${spec.plural[0].toUpperCase()}${spec.plural.slice(1)} unavailable — ${origin === "logged-out"
+      ? "not logged in, and the Open5e fallback failed. Try again later, or run ddb_login to search D&D Beyond."
+      : "D&D Beyond and Open5e both failed."}`,
   });
 }
 
