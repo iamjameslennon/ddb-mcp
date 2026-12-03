@@ -93,7 +93,7 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
  * partitioned one only if Chrome sent that same name=value (carry-over
  * (bx)(5), owner ruling 2026-11-19). This trusts that the route handler's
  * `cookie` header is Chrome's SameSite-filtered one (true on Chrome 157 and
- * Playwright 1.65.1); with no such header the walk still sends the Lax and
+ * 158 with Playwright 1.65.1, same-site and cross-site links probed); with no such header the walk still sends the Lax and
  * None cookies, but no Strict or partitioned one. The walk still sends no
  * Sec-Fetch-Site.
  *
@@ -206,6 +206,9 @@ export function walkCookieHeader(
   chromeCookieHeader: string | undefined,
 ): string {
   // Matched by name=value only: the jar is already per-URL, so domain and path are pre-filtered.
+  // Splitting on ";" relies on Chrome never storing a value with ";" (addCookies
+  // rejects one; Set-Cookie and document.cookie truncate at it; probed on Chrome
+  // 158, 2026-12-03). If one ever appeared, it would fail to match: fail closed.
   const chromeSent = new Set((chromeCookieHeader ?? "").split(";").map((c) => c.trim()).filter(Boolean));
   return jar
     .filter((c) => (c.sameSite !== "Strict" && !c.partitionKey) || chromeSent.has(`${c.name}=${c.value}`))

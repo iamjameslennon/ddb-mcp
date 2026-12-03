@@ -19,6 +19,8 @@ const JAR = [
 
 function makeRoute(opts: {
   jar?: typeof JAR;
+  /** A per-URL jar, as `context.cookies(url)` returns it; wins over `jar`. */
+  jarFor?: (url: string) => typeof JAR;
   cookiesError?: Error;
   url: string;
   method?: string;
@@ -48,7 +50,7 @@ function makeRoute(opts: {
           cookies: async (u: string) => {
             calls.cookieUrls.push(u);
             if (opts.cookiesError) throw opts.cookiesError;
-            return opts.jar ?? JAR;
+            return opts.jarFor?.(u) ?? opts.jar ?? JAR;
           },
         }),
       }),
@@ -499,6 +501,30 @@ describe("guardRoute: a cross-site-initiated GET is walked without the cookies C
     await guardRoute(route);
     for (const f of calls.fetched) expect(f.headers?.cookie).not.toContain("Forged");
     expect(calls.cookieUrls).toEqual([A, B]);
+  });
+
+  it("each hop sends the cookies the jar holds for that hop's URL (a path-scoped cookie only on its own hop)", async () => {
+    const { route, calls } = makeRoute({
+      url: A,
+      headers: { cookie: "Lax1=a", "user-agent": "UA" },
+      jarFor: u => (u === B ? [{ name: "Lax1", value: "a", sameSite: "Lax" }, { name: "PathB", value: "x", sameSite: "Lax" }] : [{ name: "Lax1", value: "a", sameSite: "Lax" }]),
+      server: { [A]: { status: 302, headers: { location: B } }, [B]: { status: 302, headers: { location: C } }, [C]: { status: 200 } },
+    });
+    await guardRoute(route);
+    expect(calls.fetched.map(f => f.headers?.cookie)).toEqual(["Lax1=a", "Lax1=a; PathB=x", "Lax1=a"]);
+  });
+
+  it("a Strict cookie rotated mid-chain is not sent on later hops (fails closed; carry-over (bx)(5) residual)", async () => {
+    // Hop A's 302 rotates Strict1 from b to b2 in the jar; Chrome's header for
+    // the first request carried Strict1=b, so the new value doesn't match.
+    const { route, calls } = makeRoute({
+      url: A,
+      headers: { cookie: "Lax1=a; Strict1=b", "user-agent": "UA" },
+      jarFor: u => [{ name: "Lax1", value: "a", sameSite: "Lax" }, { name: "Strict1", value: u === A ? "b" : "b2", sameSite: "Strict" }],
+      server: { [A]: { status: 302, headers: { location: B } }, [B]: { status: 200 } },
+    });
+    await guardRoute(route);
+    expect(calls.fetched.map(f => f.headers?.cookie)).toEqual(["Lax1=a; Strict1=b", "Lax1=a"]);
   });
 
   it("Playwright's fill-in is prevented: the cookie header is always present, even empty", async () => {
