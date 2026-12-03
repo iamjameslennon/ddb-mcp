@@ -18,9 +18,6 @@ Shows up as: on a Warlock multiclass, the slot level in spell rows may differ fr
 ### (bk) A stack of off-hand weapons moves wholesale
 Shows up as: a flagged off-hand weapon with quantity above 1 appears in BONUS ACTIONS as `×N`. No live case.
 
-### (cd) Custom weapon damage adjustments are not applied
-Shows up as: a weapon the player customized on D&D Beyond with a damage adjustment (Xarius 58640338's `_Rapier (Rage Bonus)` and `Sun Blade (Rage Bonus)`) printing the same damage as the plain weapon, where dndbeyond.com adds the adjustment (1d8+6 against the tool's 1d8+4).
-
 ### (bn) Item spell bonuses assume one modifier per item definition
 Shows up as: a sheet whose item spell bonus is listed once per copy would double count it. Not seen live.
 
