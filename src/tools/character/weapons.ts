@@ -12,7 +12,7 @@
 
 import { wrapIfHomebrew } from "../../utils.js";
 import { MASTERY_NAMES } from "../weapon-mastery.js";
-import { arr, customItemNames, itemNameParts, records, isBonusMod, isConditionalMod, isHomebrewClassFeature, isHomebrewEntry, isProficiencyMod, num, obj, signed, slugOf, str, weaponWordOrder } from "./helpers.js";
+import { INVENTORY_ENTRY_TYPE, arr, customItemNames, itemNameParts, records, isBonusMod, isConditionalMod, isHomebrewClassFeature, isHomebrewEntry, isProficiencyMod, num, obj, signed, slugOf, str, weaponWordOrder } from "./helpers.js";
 import type { CharData, ClassEntry, CoreStats } from "./types.js";
 import { allOptions, hiddenOptionIds, isVisibleAction, visibleClassFeatureIds } from "./granting.js";
 import { isActiveItemMod } from "./item-gate.js";
@@ -50,6 +50,55 @@ export function flaggedItemIds(char: CharData, typeId: number): Set<number> {
   }
   return ids;
 }
+
+/** `characterValues` typeIds of a player's weapon adjustments (D&D Beyond's AdjustmentTypeEnum). */
+export const FIXED_VALUE_BONUS_TYPE = 10;
+export const TO_HIT_BONUS_TYPE = 12;
+export const TO_HIT_OVERRIDE_TYPE = 13;
+
+/** A player's adjustments to one inventory entry's weapon row (carry-over (cd)). */
+export interface WeaponAdjustments { damageBonus?: number; toHitBonus?: number; toHitOverride?: number }
+
+const ADJUSTMENT_FIELDS: ReadonlyMap<number, keyof WeaponAdjustments> = new Map([
+  [FIXED_VALUE_BONUS_TYPE, "damageBonus"], [TO_HIT_BONUS_TYPE, "toHitBonus"], [TO_HIT_OVERRIDE_TYPE, "toHitOverride"],
+]);
+
+/** An integer given as a number or a string of digits (an optional sign); NaN otherwise. */
+const integerOf = (v: unknown): number => {
+  if (typeof v === "number") return Number.isInteger(v) ? v : NaN;
+  return typeof v === "string" && /^[+-]?\d+$/.test(v.trim()) ? Number(v.trim()) : NaN;
+};
+
+/**
+ * The player's weapon adjustments, keyed by inventory entry id: `characterValues`
+ * entries of typeId 10 (FIXED_VALUE_BONUS, damage), 12 (TO_HIT_BONUS) or 13
+ * (TO_HIT_OVERRIDE) for an inventory entry (valueTypeId 1439493548) whose
+ * `valueId` is a positive integer and `value` an integer. As on the site: an
+ * entry with a context (`contextId` or `contextTypeId` set) is not the item's
+ * own, and a later entry for the same item and type wins (its lookup is keyed).
+ */
+export function weaponAdjustments(char: CharData): Map<number, WeaponAdjustments> {
+  const out = new Map<number, WeaponAdjustments>();
+  for (const e of records(char.characterValues)) {
+    const field = ADJUSTMENT_FIELDS.get(num(e.typeId));
+    if (field === undefined || integerOf(e.valueTypeId) !== INVENTORY_ENTRY_TYPE) continue;
+    if ((e.contextId ?? null) !== null || (e.contextTypeId ?? null) !== null) continue;
+    const id = integerOf(e.valueId);
+    const value = integerOf(e.value);
+    if (!(id > 0) || Number.isNaN(value)) continue;
+    out.set(id, { ...out.get(id), [field]: value });
+  }
+  return out;
+}
+
+/**
+ * Whether an item's own granted modifier counts for this inventory copy, as
+ * D&D Beyond decides it (`isValidAttunedItemModifier`, flags read by
+ * truthiness): unless the modifier requires attunement, the item can be
+ * attuned and this copy isn't attuned.
+ */
+const countsForCopy = (gm: Record<string, unknown>, item: Record<string, unknown>): boolean =>
+  !gm.requiresAttunement || !obj(item.definition).canAttune || Boolean(item.isAttuned);
 
 /** Inventory ids flagged as the off-hand weapon (typeId 18). */
 export function offHandItemIds(char: CharData): Set<number> {
@@ -182,6 +231,7 @@ export function computeWeaponAttacks(core: CoreStats): { attacks: string[]; offH
   // Lines are built after consolidation, so the ×N prefix is padded with the name.
   const weaponInventoryMap = new Map<string, { label: string; rest: string; qty: number; homebrew: boolean; offHand: boolean }>();
   const customNames = customItemNames(core.char);
+  const adjustments = weaponAdjustments(core.char);
   for (const i of inventory) {
     const def = weaponDefinition(obj(i.definition));
     if (!def) continue;
@@ -206,9 +256,9 @@ export function computeWeaponAttacks(core: CoreStats): { attacks: string[]; offH
     const longRange = num(def.longRange);
     const mastery = str(def.mastery);
 
-    // Magic enhancement bonus from grantedModifiers (e.g. +1 weapon)
+    // Magic enhancement bonus from grantedModifiers (e.g. +1 weapon), for this copy's attunement.
     const magicBonus = granted
-      .filter(gm => isBonusMod(gm) && gm.subType === "magic")
+      .filter(gm => isBonusMod(gm) && gm.subType === "magic" && countsForCopy(gm, obj(i)))
       .reduce((s, gm) => s + num(gm.value ?? gm.fixedValue), 0);
 
     // A granted damage type (Sun Blade: radiant) replaces the weapon's own.
@@ -225,12 +275,15 @@ export function computeWeaponAttacks(core: CoreStats): { attacks: string[]; offH
     const usesDex = (isFinesse || isMonkWeapon) ? dexMod > statMods[0] : isRanged;
     const abilityMod = usesDex ? dexMod : statMods[0];
     const profMod = isWeaponProficient(def, num(i.id)) ? profBonus : 0;
-    const hitBonus = abilityMod + profMod + magicBonus + (isRanged ? bonuses.rangedHit : bonuses.meleeHit);
+    // The player's own adjustments (carry-over (cd)): an override replaces the whole to-hit.
+    const adjusted = adjustments.get(num(i.id)) ?? {};
+    const hitBonus = adjusted.toHitOverride ??
+      abilityMod + profMod + magicBonus + (isRanged ? bonuses.rangedHit : bonuses.meleeHit) + (adjusted.toHitBonus ?? 0);
     // An off-hand weapon drops a positive ability modifier unless the character
     // has the Two-Weapon Fighting style; only that part changes.
     const offHand = offHandIds.has(num(i.id));
     const dmgAbility = offHand && abilityMod > 0 && !twoWeaponStyle ? 0 : abilityMod;
-    const dmgBonus = dmgAbility + magicBonus;
+    const dmgBonus = dmgAbility + magicBonus + (adjusted.damageBonus ?? 0);
     // Dueling (owner ruling R5): +2 on one-handed melee rows, none while any item is flagged off-hand, never the versatile die.
     const oneHandedBonus = !isRanged && !props.includes("Two-Handed") && offHandIds.size === 0 ? bonuses.oneHandedMeleeDamage : 0;
     const withBonus = (dice: string, extra = 0): string => dmgBonus + extra !== 0 ? `${dice}${signed(dmgBonus + extra)}` : dice;
@@ -284,7 +337,9 @@ export function computeWeaponAttacks(core: CoreStats): { attacks: string[]; offH
     // and mastery, which can carry text (owner ruling; unlike shownHomebrew's
     // name-only lines).
     const homebrew = isHomebrewEntry(i) || custom !== undefined;
-    const key = `${Number(homebrew)}|${Number(offHand)}|${Number(pactIds.has(num(i.id)))}|${wLabel}${dmgDice}`;
+    // The line itself is part of the key: copies that differ (an attunement, a
+    // player's adjustment) are never merged into one ×N line.
+    const key = `${Number(homebrew)}|${Number(offHand)}|${Number(pactIds.has(num(i.id)))}|${wLabel}${dmgDice}|${rest}`;
     const existing = weaponInventoryMap.get(key);
     if (existing) {
       existing.qty += num(i.quantity) || 1;
