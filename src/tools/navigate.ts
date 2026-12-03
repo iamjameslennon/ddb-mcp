@@ -231,6 +231,39 @@ function withoutHeaders(headers: Record<string, string>, names: string[]): Recor
   return Object.fromEntries(Object.entries(headers).filter(([name]) => !drop.has(name.toLowerCase())));
 }
 
+/**
+ * Runs in the page (page.evaluate): the text of the first `main` match that
+ * isn't inside a `hide` match (else the body), with every `hide` match left
+ * out. It used to delete those elements, and with them the page's <style>
+ * elements, before reading, which took a control inside one (the character
+ * builder's footer "Confirm") away from a later ddb_interact. Now nothing is
+ * removed: for the read only, an adopted stylesheet hides the `hide` matches
+ * (in a cascade layer, so a page rule's `!important` can't outrank it) and
+ * the page's own <style> sheets are switched off, as removing them did, so
+ * the text is what it was (headings not uppercased by CSS, for one). The one
+ * exception: a hidden element whose own style attribute, or an earlier cascade
+ * layer of the page, sets its display with `!important` stays shown, as no
+ * sheet can outrank those (none seen on D&D Beyond, 2026-12-03). All of it is
+ * undone before the read returns, so the page's scripts never see it.
+ * No named inner functions: the source is sent to the page as text.
+ */
+export function readPageText({ hide, main }: { hide: string; main: string }): string {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(`@layer ddb-mcp-read { ${hide} { display: none !important; } }`);
+  const pageStyles = Array.from(document.querySelectorAll("style"))
+    .map(el => el.sheet)
+    .filter((s): s is CSSStyleSheet => s !== null && !s.disabled);
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  try {
+    pageStyles.forEach(s => { s.disabled = true; });
+    const area = Array.from(document.querySelectorAll<HTMLElement>(main)).find(el => !el.closest(hide)) ?? document.body;
+    return area.innerText;
+  } finally {
+    pageStyles.forEach(s => { s.disabled = false; });
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => s !== sheet);
+  }
+}
+
 // Leave a page that is off the allowlist, so the shared authenticated page
 // never stays on (and keeps running the JS of) a foreign site after a refusal.
 // Best effort: its own failure is swallowed, never printed, and the caller's
@@ -365,18 +398,10 @@ export async function navigate(context: BrowserContext, url: string, snapshot: S
       );
     }
 
-    // Extract page text content and convert to readable markdown-ish format
-    const content = await page.evaluate(() => {
-      // Remove scripts and styles
-      document.querySelectorAll("script, style, nav, footer, .ad-container, .advertisement").forEach((el) =>
-        el.remove()
-      );
-
-      // Try to get the main content area
-      const main =
-        document.querySelector("main, article, .main-content, .page-content, #content") ?? document.body;
-
-      return (main as HTMLElement).innerText;
+    // The main content area's text, without scripts, styles, nav, footers or ads.
+    const content = await page.evaluate(readPageText, {
+      hide: "script, style, nav, footer, .ad-container, .advertisement",
+      main: "main, article, .main-content, .page-content, #content",
     });
 
     const text = dropInvisibleLines(content);
@@ -495,11 +520,9 @@ export async function getCurrentPageContent(context: BrowserContext, snapshot: S
         `Use ddb_navigate to load a D&D Beyond page.`
       );
     }
-    const content = await page.evaluate(() => {
-      document.querySelectorAll("script, style, nav, footer, .ad-container").forEach((el) => el.remove());
-      const main =
-        document.querySelector("main, article, .main-content, .page-content") ?? document.body;
-      return (main as HTMLElement).innerText;
+    const content = await page.evaluate(readPageText, {
+      hide: "script, style, nav, footer, .ad-container",
+      main: "main, article, .main-content, .page-content",
     });
 
     const text = dropInvisibleLines(content);
