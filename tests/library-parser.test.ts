@@ -113,6 +113,30 @@ describe("extractArticleMarkdown", () => {
     expect(extractArticleMarkdown(html)).not.toMatch(/\n{3,}/);
     expect(extractArticleMarkdown(html)).toMatch(/^A\n\nB$/);
   });
+  // Selector semantics pinned when cheerio (and its CSS engine) was replaced by plain predicates.
+  it("matches chrome classes as whole, case-sensitive tokens", () => {
+    const html = `<article><div class="x\tsidebar\ny">gone</div><div class="Sidebar">kept-case</div>` +
+      `<div class="sidebar-x">kept-prefix</div><div class="breadcrumb ad-container">gone2</div><p>body</p></article>`;
+    const md = extractArticleMarkdown(html);
+    expect(md).not.toContain("gone");
+    expect(md).toContain("kept-case");
+    expect(md).toContain("kept-prefix");
+    expect(md).toContain("body");
+  });
+  it("removes chrome before picking the root, so an article inside an aside is not the root", () => {
+    expect(extractArticleMarkdown("<aside><article>inside aside</article></aside><main>main wins</main>")).toBe("main wins");
+    expect(extractArticleMarkdown(`<article class="toc">toc</article><div class="content-container">cc</div>`)).toBe("cc");
+  });
+  it("takes the first root candidate in document order, by preference", () => {
+    expect(extractArticleMarkdown(`<div class="p-content">p</div><div class="content-container">cc</div>`)).toBe("cc");
+    expect(extractArticleMarkdown("<main><article>one</article></main><article>two</article>")).toBe("one");
+    expect(extractArticleMarkdown("<ARTICLE><P>Upper</P></ARTICLE><p>outside</p>")).toBe("Upper");
+  });
+  it("parses as a browser does: implied body, <p> closed by a block, inert <template> content", () => {
+    expect(extractArticleMarkdown("plain text")).toBe("plain text");
+    expect(extractArticleMarkdown("<article><p>para<div>block</div>after</p></article>")).toBe("para\nblockafter");
+    expect(extractArticleMarkdown("<template><article>in template</article></template><p>body</p>")).toBe("body");
+  });
   it("keeps a single blank line and single newlines as they are", () => {
     expect(extractArticleMarkdown("<article><p>A</p><p>B</p></article>")).toBe("A\n\nB");
     expect(extractArticleMarkdown("<article><p>A<br>B</p></article>")).toBe("A\nB");

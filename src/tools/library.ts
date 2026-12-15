@@ -1,5 +1,6 @@
-import * as cheerio from "cheerio";
-import type { AnyNode } from "domhandler";
+import { parse as parseHtml } from "parse5";
+import { adapter as htmlparser2Adapter } from "parse5-htmlparser2-tree-adapter";
+import { isTag, type AnyNode, type Element, type ParentNode } from "domhandler";
 import { sessionFetch, hasValidSession, captureSession, assertSessionCurrent, onSessionInvalidated, SessionChangedError } from "../session-fetch.js";
 import { TtlCache } from "../cache.js";
 import { wrapUntrusted, stripHtml } from "../utils.js";
@@ -351,6 +352,68 @@ export async function listLibrary(): Promise<string> {
   return JSON.stringify({ count: books.length, books: tagLibraryBooks(books, await getSourceIndex()) });
 }
 
+// ── Article HTML → markdown ──────────────────────────────────────────────────
+//
+// No CSS selector engine: the selectors below are fixed, so plain predicates do
+// the job and css-what (cheerio's selector parser, with advisories open and no
+// fixed cheerio release) stays out of the tree. Parsing is what `cheerio.load`
+// did: parse5, the spec HTML parser, building a domhandler tree.
+
+/** A tag-name or class-token test: `{ tag: "nav" }` is `nav`, `{ cls: "toc" }` is `.toc`. */
+type SimpleSelector = { tag: string } | { cls: string };
+
+const CHROME: ReadonlyArray<SimpleSelector> = [
+  { tag: "script" }, { tag: "style" }, { tag: "nav" }, { tag: "header" }, { tag: "footer" }, { tag: "aside" },
+  { cls: "ad-container" }, { cls: "sidebar" }, { cls: "toc" }, { cls: "breadcrumb" },
+];
+
+/** Root candidates in order of preference: the first selector with a match wins. */
+const ROOTS: ReadonlyArray<SimpleSelector> = [
+  { tag: "article" }, { cls: "content-container" }, { cls: "p-content" }, { tag: "main" }, { tag: "body" },
+];
+
+/** As CSS matches in an HTML document: tag names lower case, a class as one case-sensitive whitespace-separated token. */
+function matches(el: Element, sel: SimpleSelector): boolean {
+  if ("tag" in sel) return el.name === sel.tag;
+  const cls = el.attribs.class;
+  return cls !== undefined && cls.split(/\s+/).includes(sel.cls);
+}
+
+// Both walks below use an explicit stack, not recursion, so they never lower the nesting depth
+// the page can have before `processNode` (recursive, as before) runs out of stack.
+
+/** Detach every element matching one of `sels`; a match's subtree goes with it, so it is not searched. */
+function removeMatching(root: ParentNode, sels: ReadonlyArray<SimpleSelector>): void {
+  const stack: ParentNode[] = [root];
+  for (let parent = stack.pop(); parent; parent = stack.pop()) {
+    const kept: AnyNode[] = [];
+    for (const child of parent.children) {
+      if (isTag(child) && sels.some(sel => matches(child, sel))) {
+        child.parent = child.prev = child.next = null;
+        continue;
+      }
+      kept.push(child);
+      if (isTag(child)) stack.push(child);
+    }
+    kept.forEach((child, i) => {
+      child.prev = kept[i - 1] ?? null;
+      child.next = kept[i + 1] ?? null;
+    });
+    parent.children = kept;
+  }
+}
+
+/** The first element in document order (depth-first, parents before children) that matches `sel`. */
+function findFirst(root: ParentNode, sel: SimpleSelector): Element | null {
+  const stack: AnyNode[] = [...root.children].reverse();
+  for (let node = stack.pop(); node; node = stack.pop()) {
+    if (!isTag(node)) continue;
+    if (matches(node, sel)) return node;
+    for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
+  }
+  return null;
+}
+
 /**
  * Convert a DDB sourcebook page's article HTML into plain markdown.
  * Mirrors the tag mapping the previous browser-based extractor used
@@ -358,17 +421,17 @@ export async function listLibrary(): Promise<string> {
  * Exported for unit testing.
  */
 export function extractArticleMarkdown(html: string): string {
-  const $ = cheerio.load(html);
+  // `scriptingEnabled` as cheerio set it: <noscript> content is raw text.
+  const doc = parseHtml(html, { treeAdapter: htmlparser2Adapter, scriptingEnabled: true });
 
   // Strip non-content chrome — matches the browser version's removals.
-  $("script, style, nav, header, footer, aside, .ad-container, .sidebar, .toc, .breadcrumb").remove();
+  removeMatching(doc, CHROME);
 
-  const root =
-    $("article").first().get(0) ??
-    $(".content-container").first().get(0) ??
-    $(".p-content").first().get(0) ??
-    $("main").first().get(0) ??
-    $("body").first().get(0);
+  let root: Element | null = null;
+  for (const sel of ROOTS) {
+    root = findFirst(doc, sel);
+    if (root) break;
+  }
 
   if (!root) return "";
 
@@ -399,7 +462,7 @@ export function extractArticleMarkdown(html: string): string {
   // whitespace (a non-breaking space included, which \s matches); they would use up max_chars (B14).
   // U+2028/U+2029 become "\n" first, as the parser already does with CRLF: the `m` flag treats them
   // as line ends, so a run inside a paragraph lost only its middle one and read as a double space (cc).
-  return processNode(root as AnyNode)
+  return processNode(root)
     .replace(/[\u2028\u2029]/g, "\n")
     .replace(/^[^\S\n]+$/gm, "")
     .replace(/\n{3,}/g, "\n\n")

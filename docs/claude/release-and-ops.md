@@ -42,7 +42,7 @@ Listed as **`iamjameslennon-ddb-mcp`** ([lobehub.com/mcp/iamjameslennon-ddb-mcp]
 
 Three traps from Glama's inferred build using **pnpm** (the Dockerfile avoids them; a from-source pnpm install still meets the first and third):
 
-1. **Undeclared transitive imports.** npm's flat `node_modules` resolves them; pnpm's strict layout does not. `domhandler` (a cheerio dep, imported by [src/tools/library.ts](../../src/tools/library.ts)) was undeclared and broke the build while `npm ci` and CI stayed green. Every non-builtin import needs its own `package.json` entry.
+1. **Undeclared transitive imports.** npm's flat `node_modules` resolves them; pnpm's strict layout does not. `domhandler` (then a cheerio dep, imported by [src/tools/library.ts](../../src/tools/library.ts)) was undeclared and broke the build while `npm ci` and CI stayed green. Every non-builtin import needs its own `package.json` entry (today `parse5`, `parse5-htmlparser2-tree-adapter` and `domhandler` for library.ts).
 2. **`overrides` is npm-only.** pnpm reads `pnpm.overrides`, so the production-audit pins silently vanish under pnpm. When a pin is needed, add it to both blocks and **keep them in sync**. There are none since the SDK v2 migration (2026-11-27), which dropped the `@hono/node-server` pair.
 3. **Dependency build scripts.** pnpm 10+ blocks them, and pnpm 11 fails the install (`ERR_PNPM_IGNORED_BUILDS`) for any it wasn't told about. `pnpm-workspace.yaml` sets `allowBuilds: { esbuild: true }` (esbuild, a dev dependency of tsx and vitest, runs its postinstall under npm too). A new dependency with a build script needs an entry there.
 
