@@ -34,7 +34,7 @@
   "dependencies": {
     "@modelcontextprotocol/server": "^2.4.0",
     "domhandler": "^5.0.3",
-    "parse5": "^7.3.0",
+    "parse5": "^8.1.1",
     "parse5-htmlparser2-tree-adapter": "^7.1.0",
     "playwright": "^1.49.0",
     "zod": "^4.6.6"
