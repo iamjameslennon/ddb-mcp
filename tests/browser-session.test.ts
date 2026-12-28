@@ -472,6 +472,33 @@ describe("fix round 1: the shared context is seeded from a captureSession() snap
   });
 });
 
+// A fixed macOS user agent in the visible login window contradicted the real
+// platform on Windows; headless Chrome's own one says "HeadlessChrome".
+describe("user agent: fixed on the shared context only", () => {
+  it("the login window reports Chrome's own user agent, logged in or not", async () => {
+    await browser.beginLoginSession();
+    const anon = await pw.launch.mock.results[0].value as FakeBrowser;
+    expect(anon.newContext.mock.calls[0][0]).not.toHaveProperty("userAgent");
+    await browser.endLoginSession();
+
+    setSessionFile(sessionJson("SAVED_SECRET"));
+    observeTransition();
+    await browser.beginLoginSession();
+    const authed = await pw.launch.mock.results[1].value as FakeBrowser;
+    expect(authed.newContext.mock.calls[0][0]).toHaveProperty("storageState");
+    expect(authed.newContext.mock.calls[0][0]).not.toHaveProperty("userAgent");
+    await browser.endLoginSession();
+  });
+
+  it("the shared headless context keeps a fixed, non-headless user agent", async () => {
+    const shared = makeBrowser();
+    await browser.getContext(shared as never);
+    const { userAgent } = shared.newContext.mock.calls[0][0] as { userAgent: string };
+    expect(userAgent).toMatch(/ Chrome\/\d/);
+    expect(userAgent).not.toContain("Headless");
+  });
+});
+
 // Playwright never routes a navigation a service worker answers, so a service
 // worker would bypass the shared context's navigation guard (12c MIN-2, final
 // review m9). The login context has no guard and is left as it was.

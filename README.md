@@ -293,7 +293,7 @@ Then use `"command": "ddb-mcp"` (no args) in your client config. The browser is 
   - `auth-service.dndbeyond.com` — cobalt token exchange
   - `api.open5e.com` — SRD fallback, v2 (SRD 5.2 and 5.1; no auth)
 - **Filesystem writes**:
-  - Session: `~/.config/ddb-mcp/session.json` (macOS/Linux) or `%APPDATA%\ddb-mcp\session.json` (Windows)
+  - Session: `~/.config/ddb-mcp/session.json` (macOS/Linux) or `%APPDATA%\ddb-mcp\session.json` (Windows; redirected under the packaged Claude Desktop, see [Session storage](#session-storage))
   - Character downloads (opt-in): `~/Downloads` or `~/Documents` only — paths outside these roots are rejected
   - Screenshots (opt-in): `~/Downloads` only
 - **Transport**: stdio only — the server opens no HTTP listeners and no ports.
@@ -549,6 +549,7 @@ Your session is saved to a per-user config directory:
 
 - **macOS/Linux**: `~/.config/ddb-mcp/session.json`
 - **Windows**: `%APPDATA%\ddb-mcp\session.json`
+- **Windows, run by the packaged (MSIX) Claude Desktop**: Windows redirects the file to `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\ddb-mcp\session.json`. A server started from a terminal or by Claude Code doesn't see that session, so log in (and out) separately in each.
 
 This file holds only D&D Beyond cookies and site storage (`dndbeyond.com` and its subdomains). A sign-in that goes through Google or Apple does not store that provider's session here. Keep the file private — it grants access to your D&D Beyond account.
 
@@ -574,6 +575,9 @@ ddb_logout
 
    # Windows (PowerShell)
    Remove-Item "$env:APPDATA\ddb-mcp\session.json"
+
+   # Windows, packaged (MSIX) Claude Desktop
+   Remove-Item "$env:LOCALAPPDATA\Packages\Claude_*\LocalCache\Roaming\ddb-mcp\session.json"
    ```
 3. Restart the server.
 

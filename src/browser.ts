@@ -42,10 +42,20 @@ let loginContext: BrowserContext | null = null;
 let loginInProgress = false;
 let activeLoginGeneration: number | null = null;
 
+// The login window: no userAgent, so Chrome reports its own. A fixed one
+// contradicts what the page can see for itself (on Windows: a macOS user agent
+// and client hints next to navigator.platform "Win32"), which a sign-in
+// provider may read as a tampered browser.
+const LOGIN_CONTEXT_OPTIONS = {
+  viewport: { width: 1280, height: 800 },
+};
+
+// The shared context is headless, and Chrome's own headless user agent says
+// "HeadlessChrome", so it keeps a fixed one.
 const CONTEXT_OPTIONS = {
+  ...LOGIN_CONTEXT_OPTIONS,
   userAgent:
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-  viewport: { width: 1280, height: 800 },
 };
 
 /**
@@ -56,10 +66,13 @@ const CONTEXT_OPTIONS = {
  * failed the snapshot is anonymous ("revoked"), so the revoked cookies can't
  * come back through a browser context.
  */
-function buildContextOptions(snapshot: SessionSnapshot): Parameters<Browser["newContext"]>[0] {
+function buildContextOptions(
+  snapshot: SessionSnapshot,
+  base: typeof CONTEXT_OPTIONS | typeof LOGIN_CONTEXT_OPTIONS,
+): Parameters<Browser["newContext"]>[0] {
   return snapshot.state.kind === "authenticated"
-    ? { ...CONTEXT_OPTIONS, storageState: { cookies: snapshot.state.cookies.map(seedCookie), origins: [] } }
-    : CONTEXT_OPTIONS;
+    ? { ...base, storageState: { cookies: snapshot.state.cookies.map(seedCookie), origins: [] } }
+    : base;
 }
 
 // Retire the SHARED authenticated browser on every session transition. Capture
@@ -211,7 +224,7 @@ export async function getBoundContext(browser: Browser): Promise<{ context: Brow
   // Service workers are blocked: Playwright never routes a navigation a
   // service worker answers, so one would bypass the navigation guard
   // (navigate.ts; 12c MIN-2). The login context, which has no guard, keeps them.
-  const created = await browser.newContext({ ...buildContextOptions(snapshot), serviceWorkers: "block" });
+  const created = await browser.newContext({ ...buildContextOptions(snapshot, CONTEXT_OPTIONS), serviceWorkers: "block" });
 
   // Bind the pending creation to its opening generation: if the account changed
   // while newContext() was in flight, abandon this context rather than install
@@ -269,7 +282,7 @@ export async function beginLoginSession(): Promise<BrowserContext> {
     } catch (e) {
       throw new LoginLaunchError(e);
     }
-    loginContext = await loginBrowser.newContext(buildContextOptions(snapshot));
+    loginContext = await loginBrowser.newContext(buildContextOptions(snapshot, LOGIN_CONTEXT_OPTIONS));
     return loginContext;
   } catch (e) {
     await endLoginSession().catch(() => { /* best-effort rollback */ });
