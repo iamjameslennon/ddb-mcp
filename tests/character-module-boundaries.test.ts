@@ -8,7 +8,7 @@
  * character/definition.ts, went on 2026-11-20, "Ready carry-overs 2026-11-20").
  */
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { slugOf } from "../src/tools/character/helpers.js";
@@ -141,7 +141,7 @@ describe("module boundaries", () => {
 
   it("sees the src/ graph: name-match.ts imports nothing relative; definition.ts imports character.ts, not the reverse", () => {
     const graph = importGraph(SRC);
-    const deps = (f: string) => (graph.get(join(SRC, f)) ?? []).map(p => relative(SRC, p));
+    const deps = (f: string) => (graph.get(join(SRC, f)) ?? []).map(p => relative(SRC, p).split(sep).join("/"));
     expect(deps("name-match.ts")).toEqual([]);
     expect(deps("edition.ts")).toContain("name-match.ts");
     expect(deps("tools/character/definition.ts")).toContain("tools/character.ts");

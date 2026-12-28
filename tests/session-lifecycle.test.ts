@@ -406,6 +406,8 @@ describe("anonymousFetch: public endpoints with no credentials", () => {
 
   it("sends neither the saved session's cookies nor a Bearer token, and never reads the session", async () => {
     setSessionFile(sessionJson("SECRET_A"));
+    // On Windows, importing session-fetch looks for a legacy session file.
+    fsMock.existsSync.mockClear();
     fetchMock.mockResolvedValue(jsonResponse({ data: [] }));
     const resp = await sf.anonymousFetch(MONSTER_URL);
     expect(resp.ok).toBe(true);

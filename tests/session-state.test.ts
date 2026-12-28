@@ -255,7 +255,9 @@ describe("third-party credentials are not part of the session", () => {
     const file = mixedFile();
     fsMock.existsSync.mockReturnValue(true);
     fsMock.readFileSync.mockReturnValue(file);
-    fsMock.openSync.mockImplementation(() => { throw new Error("EACCES"); });
+    // writeSessionFile opens its temp file with openSync on POSIX only.
+    const tempWrite = process.platform === "win32" ? fsMock.writeFileSync : fsMock.openSync;
+    tempWrite.mockImplementation(() => { throw new Error("EACCES"); });
 
     const first = state.captureSession();
     const second = state.captureSession();
@@ -265,7 +267,7 @@ describe("third-party credentials are not part of the session", () => {
       expect(first.state.cookies[0].value).toBe("cobalt");
     }
     expect(fsMock.renameSync).not.toHaveBeenCalled();
-    expect(fsMock.openSync).toHaveBeenCalledTimes(2);
+    expect(tempWrite).toHaveBeenCalledTimes(2);
   });
 });
 

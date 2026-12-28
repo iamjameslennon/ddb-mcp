@@ -19,7 +19,8 @@ beforeAll(() => {
   mkdirSync(allowedDir);
   mkdirSync(outsideDir);
   // ~/Documents/escape -> ../secret  (a symlink planted inside the allowed dir)
-  symlinkSync(outsideDir, join(allowedDir, "escape"));
+  // "junction": Windows needs no privilege for one; ignored on other platforms.
+  symlinkSync(outsideDir, join(allowedDir, "escape"), "junction");
 });
 
 afterAll(() => {
@@ -62,7 +63,7 @@ describe("resolveSafeSavePath", () => {
     const realDownloads = join(root, "real-downloads");
     mkdirSync(realDownloads);
     const linkedDownloads = join(root, "Downloads");
-    symlinkSync(realDownloads, linkedDownloads);
+    symlinkSync(realDownloads, linkedDownloads, "junction");
     const out = resolveSafeSavePath(join(linkedDownloads, "hero-1.json"), [linkedDownloads]);
     expect(out).toBe(join(realDownloads, "hero-1.json"));
   });

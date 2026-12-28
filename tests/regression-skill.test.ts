@@ -15,8 +15,8 @@ import { server } from "../src/server.js";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const SKILL_DIR = join(ROOT, "skills/ddb-mcp-regression");
 
-/** A repo-relative file as UTF-8. */
-const read = (rel: string): string => readFileSync(join(ROOT, rel), "utf8");
+/** A repo-relative file as UTF-8, with LF line endings (a Windows checkout may have CRLF). */
+const read = (rel: string): string => readFileSync(join(ROOT, rel), "utf8").replaceAll("\r\n", "\n");
 
 /** Table rows shaped `| <digits> | <name> |`, trimmed. */
 function idNameRows(md: string): { id: string; name: string }[] {
