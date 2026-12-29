@@ -7,11 +7,11 @@
 Releases are automated via `scripts/release.js` (ES module, Node built-ins only):
 
 1. Guards: clean tree, on `main`, and not behind `origin/main` (a failed `git fetch` downgrades to a warning). Each guard warns instead of exiting under `--dry-run`
-2. Resolves the `claude` binary from fixed paths (it never reads `$PATH`): the usual install locations first (`~/.local/bin/claude`, `/usr/local/bin/claude`; `%APPDATA%`/`%LOCALAPPDATA%` `npm\claude` on Windows), then a scan of `~/.local/share/mise/installs/node/*/bin/claude` (POSIX only) — no shim needed
+2. Resolves the `claude` binary from fixed paths first: the usual install locations first (`~/.local/bin/claude`, `/usr/local/bin/claude`; `%APPDATA%`/`%LOCALAPPDATA%` `npm\claude` on Windows), then a scan of `~/.local/share/mise/installs/node/*/bin/claude` (POSIX only). If none has it, falls back to `claude` on `$PATH` (WinGet, Homebrew on Apple Silicon)
 3. Runs `npm ci && npm test` before anything is written, so a broken tree can't earn a permanent tag and a public release. `npm ci` runs `prepare` (= `npm run build`), so this compiles `dist/` too. Skipped by `--dry-run`, or by `--skip-verify` when you've just run it yourself
 4. Collects git log and diff since last tag; calls `claude -p` to generate plain-English release notes for DMs/players
 5. Prompts for confirmation, then bumps `version` in `package.json` and `package-lock.json` directly, and rewrites the `@iamjameslennon/ddb-mcp@X.Y.Z` pins in `README.md`
-6. Commits as `chore: release vX.Y.Z`, pushes tag, creates GitHub release via `gh`
+6. Commits as `chore: release vX.Y.Z`, pushes tag, creates GitHub release via `gh`, with an explicit `--repo iamjameslennon/ddb-mcp`: the repo is a fork, and `gh`'s default resolved to the upstream repo during the v3.1.3 release, which stopped it after the tag push
 7. The `npm-publish.yml` workflow triggers on GitHub release and publishes to npm using OIDC Trusted Publishing (`--provenance`, no `NPM_TOKEN` secret required)
 8. Finally, best effort and never fatal: regenerates `lhm.plugin.json` and publishes the new version to the LobeHub Marketplace (see below). It runs last on purpose — the tag, GitHub release, and npm publish have all already succeeded, so a marketplace failure only warns and prints the two commands to re-run
 

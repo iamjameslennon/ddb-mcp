@@ -15,6 +15,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { collectReleaseHistory } from "./release-history.mjs";
 
+// Passed to gh explicitly: this repo is a fork, and gh's own default can resolve
+// to the upstream repo, where the tag doesn't exist.
+const GITHUB_REPO = "iamjameslennon/ddb-mcp";
+
 // ── Argument validation ────────────────────────────────────────────────────────
 
 const args = process.argv.slice(2);
@@ -369,7 +373,7 @@ if (dryRun) {
   console.log(`  git commit -m "chore: release v${newVersion}"`);
   console.log(`  git tag -a v${newVersion} -m "Release v${newVersion}"`);
   console.log(`  git push origin HEAD --follow-tags`);
-  console.log(`  gh release create v${newVersion} --title "v${newVersion}" --notes-file -`);
+  console.log(`  gh release create v${newVersion} --repo ${GITHUB_REPO} --title "v${newVersion}" --notes-file -`);
   console.log(`  node scripts/generate-lobehub-manifest.mjs`);
   console.log(`  npx -y @lobehub/market-cli@0.0.46 plugin update --dir .`);
   console.log(`\n[dry-run] Inspect the file changes with \`git diff\`, then revert with \`git restore .\``);
@@ -389,13 +393,13 @@ execSync("git push origin HEAD --follow-tags", { stdio: "inherit" });
 
 const ghResult = spawnExecutable(
   "gh",
-  ["release", "create", `v${newVersion}`, "--title", `v${newVersion}`, "--notes-file", "-"],
+  ["release", "create", `v${newVersion}`, "--repo", GITHUB_REPO, "--title", `v${newVersion}`, "--notes-file", "-"],
   { stdio: ["pipe", "inherit", "inherit"], input: releaseNotes }
 );
 if (ghResult.status !== 0) {
   console.error(
     `\nGitHub release creation failed. Tag v${newVersion} was already pushed.`,
-    `\nCreate the release manually: gh release create v${newVersion} --title "v${newVersion}" --notes "..."`
+    `\nCreate the release manually: gh release create v${newVersion} --repo ${GITHUB_REPO} --title "v${newVersion}" --notes "..."`
   );
   process.exit(1);
 }
