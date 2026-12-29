@@ -177,6 +177,11 @@ function findClaude() {
     }
   }
 
+  // Last resort: whatever `claude` PATH resolves to (WinGet, Homebrew, …). Same
+  // 10 s cap as requireTool.
+  const onPath = spawnExecutable("claude", ["--version"], { stdio: "ignore", timeout: 10_000 });
+  if (!onPath.error && onPath.status === 0) return "claude";
+
   return null;
 }
 
